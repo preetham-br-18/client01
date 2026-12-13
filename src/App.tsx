@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowDown,
@@ -9,10 +9,10 @@ import {
   Dumbbell,
   Instagram,
   Menu,
+  Minus,
   Plus,
   ShoppingBag,
   X,
-  Zap,
 } from 'lucide-react';
 import { HeroSceneFallback } from './components/HeroSceneFallback';
 
@@ -154,6 +154,8 @@ function App() {
   const [newsletterSubscribed, setNewsletterSubscribed] = useState(false);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [active, setActive] = useState<Product | null>(null);
+  const [selectedVariant, setSelectedVariant] = useState<string>('');
+  const [modalQty, setModalQty] = useState<number>(1);
   const [menu, setMenu] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -161,6 +163,50 @@ function App() {
   const total = cart.reduce((s, p) => s + p.price, 0);
   const count = cart.length;
   const categories = useMemo<Category[]>(() => ['ALL', 'PROTEIN', 'STRENGTH', 'ENERGY', 'ACCESSORIES'], []);
+
+  const getVariants = (product: Product): string[] => {
+    if (product.category === 'PROTEIN') return ['900G · NATURAL', '900G · RAW COCOA', '1.8KG · NATURAL'];
+    if (product.category === 'STRENGTH') return ['300G · UNFLAVOURED', '500G · UNFLAVOURED'];
+    if (product.category === 'ENERGY') return ['300G · CITRUS', '300G · SOUR APPLE'];
+    return ['STANDARD EDITION'];
+  };
+
+  const getProductInfo = (product: Product) => [
+    { label: 'GRADE', value: 'Third-party batch tested for purity & label accuracy' },
+    { label: 'FORMAT', value: product.type },
+    { label: 'DISPATCH', value: 'Ships within 24 hours across India' },
+  ];
+
+  useEffect(() => {
+    if (!active) return;
+    setSelectedVariant(getVariants(active)[0]);
+    setModalQty(1);
+  }, [active]);
+
+  useEffect(() => {
+    const isOverlayOpen = Boolean(active || adminOpen || cartOpen);
+    if (!isOverlayOpen) return;
+
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (active) setActive(null);
+        else if (adminOpen) setAdminOpen(false);
+        else if (cartOpen) setCartOpen(false);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [active, adminOpen, cartOpen]);
 
   const visibleProducts = useMemo(() => {
     if (selectedCategory === 'ALL') return products;
@@ -200,15 +246,6 @@ function App() {
 
   return (
     <div className="site-shell">
-      <div className="announcement">
-        <div className="announcement-inner">
-          <span>COMPLIMENTARY SHIPPING ON ORDERS OVER ₹2,999</span>
-          <span className="announce-right">
-            BUILT FOR THE NEXT REP <Zap size={12} />
-          </span>
-        </div>
-      </div>
-
       <header className="header">
         <div className="header-inner">
           <a className="brand" href="#top">
@@ -667,67 +704,130 @@ function App() {
 
       <AnimatePresence>
         {active && (
-          <>
-            <motion.div
-              className="scrim"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setActive(null)}
-            />
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setActive(null)}
+          >
             <motion.div
               className="product-modal"
-              initial={{ opacity: 0, y: 20, scale: 0.98 }}
+              initial={{ opacity: 0, y: 16, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 16 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               role="dialog"
               aria-modal="true"
               aria-label={active.name}
+              onClick={(e) => e.stopPropagation()}
             >
               <button type="button" className="modal-close" onClick={() => setActive(null)} aria-label="Close modal">
                 <X size={18} />
               </button>
-              <ResilientImage src={active.image} alt={active.name} fallbackLabel={active.name} />
-              <div>
+
+              <div className="product-modal-media">
+                <span className="product-tag">{active.tag}</span>
+                <ResilientImage src={active.image} alt={active.name} fallbackLabel={active.name} />
+              </div>
+
+              <div className="product-modal-details">
                 <span className="eyebrow">{active.type}</span>
                 <h2>{active.name}</h2>
-                <p>{active.desc}</p>
-                <b className="modal-price">₹{active.price.toLocaleString('en-IN')}</b>
-                <button
-                  type="button"
-                  className="button-primary full"
-                  onClick={() => {
-                    add(active);
-                    setActive(null);
-                    setCartOpen(true);
-                  }}
-                >
-                  ADD TO BAG <Plus size={16} />
-                </button>
+                <p className="modal-desc">{active.desc}</p>
+
+                <div className="modal-price-row">
+                  <b className="modal-price">₹{active.price.toLocaleString('en-IN')}</b>
+                  {active.old && <del className="modal-old-price">₹{active.old.toLocaleString('en-IN')}</del>}
+                </div>
+
+                <div className="modal-section">
+                  <span className="modal-label">AVAILABLE VARIANTS</span>
+                  <div className="variant-list" role="radiogroup" aria-label="Select variant">
+                    {getVariants(active).map((variant) => (
+                      <button
+                        key={variant}
+                        type="button"
+                        role="radio"
+                        aria-checked={selectedVariant === variant}
+                        className={selectedVariant === variant ? 'variant-chip active' : 'variant-chip'}
+                        onClick={() => setSelectedVariant(variant)}
+                      >
+                        {variant}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="modal-actions-row">
+                  <div className="qty-selector" aria-label="Quantity">
+                    <button
+                      type="button"
+                      onClick={() => setModalQty((q) => Math.max(1, q - 1))}
+                      aria-label="Decrease quantity"
+                      disabled={modalQty <= 1}
+                    >
+                      <Minus size={14} />
+                    </button>
+                    <span>{modalQty}</span>
+                    <button
+                      type="button"
+                      onClick={() => setModalQty((q) => Math.min(10, q + 1))}
+                      aria-label="Increase quantity"
+                      disabled={modalQty >= 10}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="button-primary modal-add-btn"
+                    onClick={() => {
+                      for (let i = 0; i < modalQty; i++) {
+                        add(active);
+                      }
+                      setActive(null);
+                      setCartOpen(true);
+                    }}
+                  >
+                    ADD TO BAG · ₹{(active.price * modalQty).toLocaleString('en-IN')} <Plus size={16} />
+                  </button>
+                </div>
+
+                <div className="modal-info-list">
+                  {getProductInfo(active).map((item) => (
+                    <div key={item.label} className="modal-info-row">
+                      <span>{item.label}</span>
+                      <small>{item.value}</small>
+                    </div>
+                  ))}
+                </div>
               </div>
             </motion.div>
-          </>
+          </motion.div>
         )}
       </AnimatePresence>
 
       <AnimatePresence>
         {adminOpen && (
-          <>
-            <motion.div
-              className="scrim"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setAdminOpen(false)}
-            />
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setAdminOpen(false)}
+          >
             <motion.div
               className="admin-modal"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 16, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               role="dialog"
               aria-modal="true"
               aria-label="Add product"
+              onClick={(e) => e.stopPropagation()}
             >
               <button type="button" className="modal-close" onClick={() => setAdminOpen(false)} aria-label="Close modal">
                 <X size={18} />
@@ -756,7 +856,7 @@ function App() {
                 wired to storage.
               </small>
             </motion.div>
-          </>
+          </motion.div>
         )}
       </AnimatePresence>
     </div>
